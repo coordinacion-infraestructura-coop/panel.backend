@@ -224,6 +224,7 @@ async def resolver_lote(
     items: list[tuple[str | None, str | None]],
     origen: str | None = None,
     cantidades: list[int | None] | None = None,
+    registrar_pendientes: bool = True,
 ) -> list[LocalidadResuelta]:
     """Resuelve `[(departamento, localidad), ...]` en batch — una sola carga
     del padrón + alias para todo el lote (pensado para cientos de filas por
@@ -231,7 +232,10 @@ async def resolver_lote(
     llama (ej. "cordon_cuneta", "gas_pit", "atp") — se usa sólo para logs y
     el registro de localidades sin resolver, nunca afecta el matching.
     `cantidades` (alineado con `items`) es cuántos registros de la fuente
-    representa cada par, para los clientes que deduplican antes de llamar."""
+    representa cada par, para los clientes que deduplican antes de llamar.
+    `registrar_pendientes=False` resuelve sin registrar pendientes ni notificar:
+    para fuentes con muchos parajes que el cliente ya cuenta por su lado
+    (spec-datos-externos-acciones-territorio.md §4.4)."""
     padron, por_id = await _cargar_padron(db)
     alias = await _cargar_alias(db)
     resultados = [_resolver_uno(dep, loc, padron, alias, por_id) for dep, loc in items]
@@ -242,7 +246,12 @@ async def resolver_lote(
         for r, cantidad in zip(resultados, cantidades)
         if r.match_tipo == "sin_match" and r.localidad_in
     ]
-    if sin_match:
+    if sin_match and not registrar_pendientes:
+        logger.info(
+            "geo_resolver: %d localidad(es) sin resolver, sin registrar pendientes (origen=%s)",
+            len(sin_match), origen or "desconocido",
+        )
+    elif sin_match:
         logger.warning(
             "geo_resolver: %d localidad(es) sin resolver (origen=%s): %s",
             len(sin_match), origen or "desconocido", [(dep, loc) for dep, loc, _ in sin_match],

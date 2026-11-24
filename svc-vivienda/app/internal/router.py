@@ -126,6 +126,7 @@ async def resolver_localidades(payload: ResolverRequest, db: AsyncSession = Depe
         db, [(item.departamento, item.localidad) for item in payload.items],
         origen=payload.origen,
         cantidades=[item.cantidad for item in payload.items],
+        registrar_pendientes=payload.registrar_pendientes,
     )
     return {
         "resultados": [

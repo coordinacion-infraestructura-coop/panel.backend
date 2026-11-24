@@ -156,6 +156,33 @@ async def test_resolver_localidades_interno_batch(db_session: AsyncSession):
 
 
 @pytest.mark.asyncio
+async def test_resolver_localidades_interno_sin_registrar_pendientes(db_session: AsyncSession):
+    """`registrar_pendientes: false` resuelve igual pero no deja pendientes ni
+    notificaciones (spec-datos-externos-acciones-territorio.md §4.4)."""
+    from sqlalchemy import select
+    from app.geo.models import GeoPendiente
+    from app.notificaciones.models import Notificacion
+
+    async def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.post("/internal/geo/resolver-localidades", json={
+                "items": [{"departamento": "Capital", "localidad": "Paraje Inexistente"}],
+                "origen": "acciones_territorio",
+                "registrar_pendientes": False,
+            })
+        assert r.status_code == 200
+        assert r.json()["resultados"][0]["match_tipo"] == "sin_match"
+        assert (await db_session.execute(select(GeoPendiente))).scalars().all() == []
+        assert (await db_session.execute(select(Notificacion))).scalars().all() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
 async def test_resolver_localidades_interno_propaga_origen_a_la_notificacion(db_session: AsyncSession):
     """El `origen` del payload (ej. "gas_pit") se propaga a la notificación de
     localidades sin resolver (ADR-024, 2026-09-29)."""

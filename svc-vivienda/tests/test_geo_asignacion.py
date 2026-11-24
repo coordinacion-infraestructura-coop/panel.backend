@@ -65,6 +65,17 @@ async def test_sin_match_registra_pendiente_y_notifica_una_sola_vez(db_session: 
 
 
 @pytest.mark.asyncio
+async def test_sin_registrar_pendientes_resuelve_igual_sin_escribir(db_session: AsyncSession, padron):
+    res = await geo_service.resolver_lote(
+        db_session, [("Colón", "Villa Nueva Esperanza"), ("Colón", "Paraje X")],
+        origen="acciones_territorio", registrar_pendientes=False,
+    )
+    assert [r.id_geo for r in res] == ["10", None]
+    assert await _pendientes(db_session) == []
+    assert (await db_session.execute(select(Notificacion))).scalars().all() == []
+
+
+@pytest.mark.asyncio
 async def test_misma_localidad_en_otra_fuente_es_otro_pendiente(db_session: AsyncSession, padron):
     await geo_service.resolver_lote(db_session, [("Colón", "Inexistente")], origen="gas_pit")
     await geo_service.resolver_lote(db_session, [("Colón", "Inexistente")], origen="atp")

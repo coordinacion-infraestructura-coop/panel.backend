@@ -15,6 +15,9 @@ class ResolverItem(BaseModel):
 class ResolverRequest(BaseModel):
     items: list[ResolverItem]
     origen: str | None = None
+    # False: no registra pendientes ni notifica (fuentes con muchos parajes,
+    # spec-datos-externos-acciones-territorio.md §4.4). Por defecto, como siempre.
+    registrar_pendientes: bool = True
 
 
 class ResolverResultado(BaseModel):
