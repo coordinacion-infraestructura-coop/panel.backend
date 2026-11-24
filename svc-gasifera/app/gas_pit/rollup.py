@@ -65,3 +65,34 @@ async def rollup_territorial(db: AsyncSession) -> list[dict]:
         }
         for r in rows
     ]
+
+
+async def listar_acciones_para_cruce(db: AsyncSession, limit: int, offset: int) -> dict:
+    """Acciones de gas para que svc-datos-externos las vincule con las del tablero
+    Acciones en Territorio y no las duplique (ADR-037,
+    spec-datos-externos-acciones-territorio.md §5.1). Solo lectura, sin montos."""
+    total = (await db.execute(select(func.count()).select_from(GasPitAccionTerritorio))).scalar_one()
+    filas = (
+        await db.execute(
+            select(GasPitAccionTerritorio)
+            .order_by(GasPitAccionTerritorio.sheet_row_number, GasPitAccionTerritorio.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars().all()
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": a.id,
+                "fecha": _iso(a.fecha),
+                "departamento": a.departamento,
+                "localidad": a.localidad,
+                "id_geo": a.id_geo,
+                "ministerio": a.ministerio,
+                "accion": a.accion,
+                "estado": a.estado,
+            }
+            for a in filas
+        ],
+    }

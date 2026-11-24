@@ -91,3 +91,26 @@ async def test_endpoint_rollup_no_requiere_jwt(client: AsyncClient, db_session: 
     data = r.json()
     assert len(data) == 1
     assert data[0]["localidad"] == "HUANCHILLA"
+
+
+@pytest.mark.asyncio
+async def test_endpoint_acciones_para_cruce_pagina_y_no_trae_montos(client: AsyncClient, db_session: AsyncSession):
+    """GET /internal/gasifera/acciones-territorio — cruce de Acciones en Territorio (ADR-037)."""
+    db_session.add_all([
+        _accion(sheet_row_number=1, accion="Primera etapa de red inaugurada", id_geo="92", monto_inversion_solicitado=100),
+        _accion(sheet_row_number=2, localidad="Cosquin", departamento="Punilla", accion="Red interna"),
+    ])
+    await db_session.flush()
+
+    r = await client.get("/internal/gasifera/acciones-territorio", params={"limit": 1})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["total"] == 2
+    assert len(data["items"]) == 1
+    item = data["items"][0]
+    assert item["accion"] == "Primera etapa de red inaugurada"
+    assert item["id_geo"] == "92"
+    assert not any(k.startswith("monto") for k in item)
+
+    r2 = await client.get("/internal/gasifera/acciones-territorio", params={"limit": 1, "offset": 1})
+    assert r2.json()["items"][0]["localidad"] == "Cosquin"

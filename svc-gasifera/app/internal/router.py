@@ -10,7 +10,7 @@ sync) no tiene ningún endpoint de negocio ni integración con portal_usuarios.
 
 Ver spec: docs/files/spec-sync-gasifera-pit.md
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -47,3 +47,14 @@ async def rollup_territorial(db: AsyncSession = Depends(get_db)):
     que ADR-016 usó para svc-privada). Sólo la SA de svc-vivienda tiene
     roles/run.invoker sobre este servicio para este flujo."""
     return await gas_pit_rollup.rollup_territorial(db)
+
+
+@router.get("/gasifera/acciones-territorio")
+async def acciones_para_cruce(
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    """Acciones de gas para el cruce de Acciones en Territorio en svc-datos-externos
+    (ADR-037). IAM-only: `svc-datos-externos@` con roles/run.invoker."""
+    return await gas_pit_rollup.listar_acciones_para_cruce(db, limit=limit, offset=offset)
