@@ -84,6 +84,19 @@ class Settings(BaseSettings):
     google_sheet_gob_privada_gobernador_id: str = ""
     gob_transferencias_sync_enabled: bool = False
 
+    # Acciones en Territorio (spec-datos-externos-acciones-territorio.md §4, ADR-037): tablero
+    # provincial en Vercel, leído con usuario y contraseña. En producción la credencial llega de
+    # Secret Manager (`acciones-territorio-credenciales`) por `--set-secrets`; nunca en
+    # cloudbuild.yaml ni en logs. Apagado por defecto.
+    acciones_territorio_sync_enabled: bool = False
+    acciones_territorio_base_url: str = "https://acciones-territorio.vercel.app"
+    acciones_territorio_usuario: str = ""
+    acciones_territorio_password: str = ""
+    acciones_territorio_pausa_segundos: float = 1.5
+    # Acciones de gas para el cruce (endpoint IAM-only de svc-gasifera, spec §5.1).
+    svc_gasifera_internal_url: str = ""
+    gasifera_acciones_fetch_enabled: bool = False
+
     # WFS público de IDECOR (Catastro) para la valuación de parcelas de Mi Lugar
     # (spec-mi-lugar-valor-fiscal-idecor.md §4, ADR-031). Sin autenticación.
     idecor_wfs_url: str = "https://idecor-ws.mapascordoba.gob.ar/geoserver/idecor/wfs"

@@ -16,6 +16,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import planificacion, rollup
+from app.acciones_territorio import sync as acciones_territorio_sync
+from app.acciones_territorio.cliente import FuenteError as AccionesTerritorioFuenteError
 from app.catastro import idecor as catastro_idecor
 from app.catastro import service as catastro_service
 from app.catastro.schemas import ValuacionRequest, ValuacionResponse
@@ -239,3 +241,48 @@ async def planificacion_localidades(db: AsyncSession = Depends(get_db)):
     planificación de programas de svc-privada (ADR-036, spec-privada-planificacion-programas.md
     §6). Lo invoca sólo la SA de svc-privada (`roles/run.invoker`)."""
     return await planificacion.datos_por_localidad(db)
+
+
+def _log_acciones_territorio(log) -> dict:
+    return {
+        "id": log.id, "modo": log.modo, "estado": log.estado,
+        "iniciado_en": log.iniciado_en.isoformat() if log.iniciado_en else None,
+        "terminado_en": log.terminado_en.isoformat() if log.terminado_en else None,
+        "acciones_leidas": log.acciones_leidas, "acciones_total_origen": log.acciones_total_origen,
+        "anuncios_leidos": log.anuncios_leidos, "nuevas": log.nuevas, "actualizadas": log.actualizadas,
+        "sin_cambios": log.sin_cambios, "dadas_de_baja": log.dadas_de_baja, "reactivadas": log.reactivadas,
+        "sin_vincular": log.sin_vincular, "sin_eje": log.sin_eje, "pedidos": log.pedidos,
+        "reintentos_429": log.reintentos_429, "resumen": log.resumen, "error": log.error,
+        "disparado_por": log.disparado_por,
+    }
+
+
+@router.post("/datos-externos/acciones-territorio/sync")
+async def sync_acciones_territorio(
+    modo: str = "diario",
+    triggered_by: str = "cloud-scheduler",
+    db: AsyncSession = Depends(get_db),
+):
+    """Acciones en Territorio (spec-datos-externos-acciones-territorio.md §4, ADR-037).
+    `modo=diario` (acciones, anuncios y territorio por departamento) o
+    `modo=territorio_localidad` (semanal). Solo lee el sitio; nunca escribe en él."""
+    if modo not in ("diario", "territorio_localidad"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail={"code": "MODO_INVALIDO", "message": f"modo desconocido: {modo}"})
+    try:
+        log = await acciones_territorio_sync.sincronizar(db, modo=modo, disparado_por=triggered_by)
+    except acciones_territorio_sync.SyncDeshabilitado as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail={"code": "ACCIONES_TERRITORIO_DESHABILITADO", "message": str(exc)})
+    except acciones_territorio_sync.SyncEnCurso as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"code": "SYNC_EN_CURSO", "message": str(exc)})
+    except AccionesTerritorioFuenteError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail={"code": "ACCIONES_TERRITORIO_FALLIDO", "message": str(exc)})
+    return _log_acciones_territorio(log)
+
+
+@router.get("/datos-externos/acciones-territorio/sync-estado")
+async def estado_sync_acciones_territorio(db: AsyncSession = Depends(get_db)):
+    return [_log_acciones_territorio(log) for log in await acciones_territorio_sync.ultimo_estado(db)]

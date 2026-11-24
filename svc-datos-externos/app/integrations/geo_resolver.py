@@ -68,3 +68,42 @@ async def resolver_localidades(
     except Exception as exc:  # noqa: BLE001 — tolerante por diseño, nunca rompe el sync
         logger.warning("geo_resolver: fallo resolviendo localidades (%s): %r", url, exc)
         return vacio
+
+
+async def resolver_localidades_estricto(
+    items: list[tuple[str | None, str | None]],
+    origen: str,
+    registrar_pendientes: bool = True,
+) -> list[tuple[str | None, str | None]] | None:
+    """Igual que `resolver_localidades`, pero devuelve `None` si la llamada falla, para que
+    el que llama pueda distinguir "sin resolver" de "svc-vivienda no respondió". Lo usa
+    Acciones en Territorio, que clasifica por localidad y no puede seguir a ciegas
+    (spec-datos-externos-acciones-territorio.md §4.4). Si el resolver está apagado (local,
+    tests) devuelve todo sin resolver, como la otra función."""
+    if not items:
+        return []
+    if not settings.resolver_localidades_enabled or not settings.svc_vivienda_internal_url:
+        return [(None, None)] * len(items)
+    base = settings.svc_vivienda_internal_url.rstrip("/")
+    url = f"{base}/internal/geo/resolver-localidades"
+    payload = {
+        "items": [{"departamento": dep, "localidad": loc} for dep, loc in items],
+        "origen": origen,
+        "registrar_pendientes": registrar_pendientes,
+    }
+    try:
+        token = _mint_id_token(base)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(url, json=payload, headers=headers)
+        if resp.status_code != 200:
+            logger.warning("geo_resolver: %s respondió %s", url, resp.status_code)
+            return None
+        resultados = resp.json()["resultados"]
+        if len(resultados) != len(items):
+            logger.warning("geo_resolver: %s devolvió %d resultados para %d items", url, len(resultados), len(items))
+            return None
+        return [(r["id_geo"], r["match_tipo"]) for r in resultados]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("geo_resolver: fallo resolviendo localidades (%s): %r", url, exc)
+        return None

@@ -8,6 +8,8 @@ recibe 403.
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.acciones_territorio import service as acciones_territorio
+from app.acciones_territorio.schemas import AccionesLista, AnunciosLista, ResumenAccionesTerritorio
 from app.auth import AuthUser, require_roles
 from app.database import get_db
 from app.tablero import actualizar, gestion, politico, service
@@ -130,6 +132,47 @@ async def tablero_politico(
             detail={"code": "SECCION_INEXISTENTE", "message": f"Sección política desconocida: {seccion}"},
         )
     return await politico.get_seccion(db, seccion, codigo_indec)
+
+
+SECCIONES_ACCIONES_TERRITORIO = ("resumen", "acciones", "anuncios")
+
+
+@router.get(
+    "/acciones-territorio/{seccion}",
+    response_model=ResumenAccionesTerritorio | AccionesLista | AnunciosLista,
+)
+async def tablero_acciones_territorio(
+    seccion: str,
+    codigo_indec: list[str] | None = _CODIGOS,
+    departamento: list[str] | None = Query(None, description="Departamentos (incluye acciones departamentales)"),
+    anio: int | None = Query(None, ge=2000, le=2100),
+    ministerio: str | None = None,
+    eje: str | None = None,
+    estado: str | None = None,
+    relacion: str | None = Query(None, description="nuevo | complementa | revisar (solo `acciones`)"),
+    q: str | None = Query(None, max_length=100),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    _user: AuthUser = Depends(require_roles(*ROLES_TABLERO)),
+):
+    """Acciones en Territorio (spec-datos-externos-acciones-territorio.md §7, ADR-037): `resumen`
+    (KPIs, por estado, eje, ministerio y año, montos por moneda), `acciones` y `anuncios`
+    (paginados, con detalle completo). Nunca devuelve lo que ya tenemos de otra fuente."""
+    if seccion == "resumen":
+        return await acciones_territorio.resumen(db, codigo_indec, departamento, anio)
+    if seccion == "acciones":
+        return await acciones_territorio.listar_acciones(
+            db, codigo_indec, departamento, anio, ministerio, eje, estado, relacion, q, limit, offset
+        )
+    if seccion == "anuncios":
+        return await acciones_territorio.listar_anuncios(
+            db, codigo_indec, departamento, anio, ministerio, eje, estado, limit, offset
+        )
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail={"code": "SECCION_INEXISTENTE", "message": f"Sección desconocida: {seccion}"},
+    )
 
 
 @router.post("/actualizar")

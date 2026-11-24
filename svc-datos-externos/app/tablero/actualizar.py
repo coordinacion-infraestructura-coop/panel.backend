@@ -31,6 +31,8 @@ JOBS = (
     "sync-fuentes-oficiales",
     "sync-atp-compromiso-gobernador",
     "sync-gralgob-atp-interno",
+    # Acciones en Territorio (spec-datos-externos-acciones-territorio.md §4.1): ≈ 15 min, no se espera.
+    "sync-acciones-territorio",
 )
 ESPERA = timedelta(minutes=15)
 
