@@ -1,6 +1,6 @@
 """Eje de gobierno de cada acción (spec §6.2).
 
-Las reglas viven en `ext_at_eje_regla` (las siembra la migración 0012 desde
+Las reglas viven en `ext_at_eje_regla` (las siembra la migración 0014 desde
 `REGLAS_SEMILLA`). Se aplica primero la regla de (ministerio, tipo) y si no hay, la del
 ministerio. Ministerio o tipo sin regla → eje NULL (se cuenta en el log).
 """

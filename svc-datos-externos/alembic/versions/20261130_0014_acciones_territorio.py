@@ -8,9 +8,9 @@ usuario el 2026-11-24).
 Sin datos de acciones: los llena la primera corrida de
 `POST /internal/datos-externos/acciones-territorio/sync`.
 
-Revision ID: 0012
-Revises: 0011
-Create Date: 2026-11-24
+Revision ID: 0014
+Revises: 0013
+Create Date: 2026-11-30
 """
 from datetime import datetime, timezone
 
@@ -19,8 +19,8 @@ from alembic import op
 
 from app.acciones_territorio.ejes import REGLAS_SEMILLA
 
-revision = "0012"
-down_revision = "0011"
+revision = "0014"
+down_revision = "0013"
 branch_labels = None
 depends_on = None
 
