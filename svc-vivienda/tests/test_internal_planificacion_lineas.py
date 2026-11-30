@@ -61,6 +61,15 @@ async def test_ch_trae_convenio_firmado(c, db_session: AsyncSession):
     linea = (await c.get("/internal/planificacion/lineas", params={"programa": "cordoba_hogar"})).json()["lineas"][0]
     assert linea["convenio_firmado"] is True and linea["fecha_firma_convenio"] == "2026-06-23"
     assert linea["cantidad_viviendas"] == 3
+    # §14: catálogo cerrado + campos por línea
+    body = (await c.get("/internal/planificacion/lineas", params={"programa": "cordoba_hogar"})).json()
+    claves = [x["campo"] for x in body["catalogo"]]
+    assert "cantidad_viviendas" in claves and "convenio" in claves and "obs" in claves
+    assert set(linea["campos"]) == set(claves)  # nunca campos fuera del catálogo
+    assert linea["campos"]["cantidad_viviendas"] == 3
+    assert linea["campos"]["convenio"] == {"firmado": True, "fecha": "2026-06-23"}
+    assert linea["campos"]["estado_general"]["label"] == "Convenio Firmado"
+    assert linea["campos"]["estado_juridico"] is None and linea["campos"]["estado_tecnico"] is None
 
 
 async def test_ml_y_programa_desconocido(c, db_session: AsyncSession):

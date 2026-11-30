@@ -30,6 +30,20 @@ _cache: dict[str, tuple[float, Any]] = {}
 
 FUENTES_VIVIENDA = ("cordon_cuneta", "cordoba_hogar", "mi_lugar")
 
+# §14: catálogo de campos que se pueden traer como columna vinculada. Los de Vivienda los publica
+# svc-vivienda junto con las líneas; Gasífera y ATP sólo tienen lo que ya traen sus rollups.
+CATALOGOS_PROPIOS: dict[str, list[dict[str, str]]] = {
+    "gas_pit": [
+        {"campo": "monto", "nombre": "Monto solicitado", "tipo": "monto"},
+        {"campo": "en_curso", "nombre": "Obras en curso", "tipo": "numero"},
+    ],
+    "atp": [
+        {"campo": "monto", "nombre": "Monto anunciado", "tipo": "monto"},
+        {"campo": "entregado", "nombre": "Monto entregado", "tipo": "monto"},
+        {"campo": "estado_general", "nombre": "Estado del pago", "tipo": "estado"},
+    ],
+}
+
 
 class FuenteNoDisponible(Exception):
     pass
@@ -96,20 +110,33 @@ async def lineas_del_panel(fuente: str) -> tuple[dict[str, list[dict]], int]:
                 ),
                 "ok_gob": None, "convenio_firmado": None, "fecha_firma_convenio": None,
                 "monto": r.get("monto_solicitado_sum"),
+                "campos": {"monto": r.get("monto_solicitado_sum"), "en_curso": en_curso},
             })
     elif fuente == "atp":
         for r in await _get(settings.svc_gralgob_internal_url, "/internal/atp/rollup-territorial"):
             if not r.get("id_geo"):
                 sin_id_geo += 1
                 continue
+            est = _atp_estado(r.get("monto_total_sum"), float(r.get("entregado_sum") or 0))
             por_geo.setdefault(r["id_geo"], []).append({
-                "estado_general": _atp_estado(r.get("monto_total_sum"), float(r.get("entregado_sum") or 0)),
+                "estado_general": est,
                 "ok_gob": None, "convenio_firmado": None, "fecha_firma_convenio": None,
                 "monto": r.get("monto_total_sum"),
+                "campos": {"monto": r.get("monto_total_sum"), "entregado": r.get("entregado_sum"), "estado_general": est},
             })
     else:
         raise FuenteNoDisponible(f"fuente desconocida: {fuente}")
     return por_geo, sin_id_geo
+
+
+async def catalogo_fuente(fuente: str) -> list[dict[str, str]]:
+    """Campos que se pueden traer como columna vinculada (§14.2). Lanza FuenteNoDisponible."""
+    if fuente in FUENTES_VIVIENDA:
+        datos = await _get(settings.svc_vivienda_internal_url, "/internal/planificacion/lineas", {"programa": fuente})
+        return list(datos.get("catalogo") or [])
+    if fuente in CATALOGOS_PROPIOS:
+        return CATALOGOS_PROPIOS[fuente]
+    raise FuenteNoDisponible(f"fuente desconocida: {fuente}")
 
 
 async def datos_externos() -> tuple[dict[str, dict], dict | None]:

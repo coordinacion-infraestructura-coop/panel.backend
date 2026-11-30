@@ -77,6 +77,8 @@ class PlanColumna(_Auditada):
     clave: Mapped[str] = mapped_column(String(60), nullable=False)
     nombre: Mapped[str] = mapped_column(String(120), nullable=False)
     tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+    # §14: sólo en las de tipo `vinculada` — campo del catálogo de la fuente del programa.
+    campo_fuente: Mapped[str | None] = mapped_column(String(60))
     opciones: Mapped[list | None] = mapped_column(JsonType)
     orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")

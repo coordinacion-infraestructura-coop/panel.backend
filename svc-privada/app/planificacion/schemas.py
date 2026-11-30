@@ -6,11 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 AREAS = ("vivienda", "gasifera", "gralgob", "privada", "otra")
 FUENTES = ("cordon_cuneta", "cordoba_hogar", "mi_lugar", "gas_pit", "atp")
-TIPOS_COLUMNA = ("texto", "texto_largo", "numero", "monto", "si_no", "fecha", "lista")
+TIPOS_COLUMNA = ("texto", "texto_largo", "numero", "monto", "si_no", "fecha", "lista", "vinculada")
 
 Area = Literal["vivienda", "gasifera", "gralgob", "privada", "otra"]
 Fuente = Literal["cordon_cuneta", "cordoba_hogar", "mi_lugar", "gas_pit", "atp"]
-TipoColumna = Literal["texto", "texto_largo", "numero", "monto", "si_no", "fecha", "lista"]
+TipoColumna = Literal["texto", "texto_largo", "numero", "monto", "si_no", "fecha", "lista", "vinculada"]
 _Color = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
 
 
@@ -95,6 +95,8 @@ class ColumnaIn(_Estricto):
     nombre: str = Field(min_length=1, max_length=120)
     tipo: TipoColumna
     opciones: list[str] | None = None
+    # §14: obligatorio si tipo = "vinculada"; campo del catálogo de la fuente del programa.
+    campo_fuente: str | None = Field(default=None, max_length=60)
     orden: int = 0
     visible: bool = True
 
@@ -103,6 +105,7 @@ class ColumnaPatch(_Estricto):
     nombre: str | None = Field(default=None, min_length=1, max_length=120)
     tipo: TipoColumna | None = None
     opciones: list[str] | None = None
+    campo_fuente: str | None = Field(default=None, max_length=60)
     orden: int | None = None
     visible: bool | None = None
 
@@ -113,6 +116,7 @@ class ColumnaOut(BaseModel):
     clave: str
     nombre: str
     tipo: str
+    campo_fuente: str | None = None
     opciones: list[str] | None
     orden: int
     visible: bool
@@ -156,6 +160,8 @@ class LocalidadPlanOut(BaseModel):
     en_panel: EnPanel | None = None
     convenio: dict[str, Any] | None = None
     viviendas_panel: int | None = None
+    # §14: valor de cada columna vinculada, {clave: {"tipo": ..., "valor": ...}}; solo lectura.
+    vinculados: dict[str, Any] = {}
     ok_gobernador_panel: bool | None = None
     visita_gobernador: dict[str, Any] | None = None
     coparticipacion_anual: dict[str, Any] | None = None

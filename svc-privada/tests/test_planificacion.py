@@ -287,3 +287,93 @@ async def test_rollups_gas_y_atp_se_normalizan(monkeypatch):
     assert gas["5"][0]["estado_general"]["label"] == "Cumplido" and sin == 1
     atp, _ = await fx.lineas_del_panel("atp")
     assert atp["6"][0]["estado_general"]["label"] == "Parcial"
+
+
+# --- §14 columnas vinculadas al panel ----------------------------------------------------------
+
+CATALOGO_CH = [
+    {"campo": "expediente", "nombre": "Expediente", "tipo": "texto"},
+    {"campo": "monto", "nombre": "Monto", "tipo": "monto"},
+    {"campo": "cantidad_viviendas", "nombre": "Viviendas", "tipo": "numero"},
+    {"campo": "convenio", "nombre": "¿Convenio?", "tipo": "convenio"},
+    {"campo": "estado_juridico", "nombre": "Estado jurídico", "tipo": "estado"},
+]
+LINEAS_CH_CAMPOS = {
+    "1": [
+        {"id_geo": "1", "campos": {"expediente": "0135-1", "monto": 100.0, "cantidad_viviendas": 3,
+                                   "convenio": {"firmado": True, "fecha": "2026-06-23"},
+                                   "estado_juridico": {"label": "Firmado", "bg": "#fff", "text_color": "#000"}}},
+        {"id_geo": "1", "campos": {"expediente": "0135-2", "monto": 50.0, "cantidad_viviendas": 2,
+                                   "convenio": {"firmado": False, "fecha": None},
+                                   "estado_juridico": {"label": "Firmado", "bg": "#fff", "text_color": "#000"}}},
+    ],
+}
+
+
+async def test_programa_ch_trae_viviendas_y_convenio_vinculadas(client, padron):
+    pid = await _programa(client, "Córdoba Hogar", "cordoba_hogar")
+    cols = (await client.get(f"{BASE}/programas/{pid}/columnas")).json()
+    vinc = {c["nombre"]: c["campo_fuente"] for c in cols if c["tipo"] == "vinculada"}
+    assert vinc == {"Viviendas": "cantidad_viviendas", "¿Convenio?": "convenio"}
+    # un programa de CC no trae vinculadas por defecto
+    cc = await _programa(client)
+    assert not [c for c in (await client.get(f"{BASE}/programas/{cc}/columnas")).json() if c["tipo"] == "vinculada"]
+
+
+async def test_crear_columna_vinculada_valida_el_catalogo(client, padron):
+    pid = await _programa(client, "Córdoba Hogar", "cordoba_hogar")
+    url = f"{BASE}/programas/{pid}/columnas"
+    with patch.object(fx, "catalogo_fuente", new=AsyncMock(return_value=CATALOGO_CH)):
+        assert (await client.get(f"{BASE}/programas/{pid}/campos-fuente")).json() == CATALOGO_CH
+        r = await client.post(url, json={"nombre": "Expediente", "tipo": "vinculada"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "CAMPO_FUENTE_REQUERIDO"
+        r = await client.post(url, json={"nombre": "Algo", "tipo": "vinculada", "campo_fuente": "contrasena"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "CAMPO_FUENTE_DESCONOCIDO"
+        r = await client.post(url, json={"nombre": "Expediente", "tipo": "vinculada", "campo_fuente": "expediente"})
+        assert r.status_code == 201 and r.json()["campo_fuente"] == "expediente"
+        col = r.json()
+        # no se puede convertir en editable
+        r = await client.patch(f"{url}/{col['id']}", json={"tipo": "texto"})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "TIPO_VINCULADA_FIJO"
+        # una columna común no guarda campo_fuente
+        r = await client.post(url, json={"nombre": "Nota", "tipo": "texto", "campo_fuente": "expediente"})
+        assert r.status_code == 201 and r.json()["campo_fuente"] is None
+    # sin fuente no hay catálogo ni vinculadas
+    sin = (await client.post(f"{BASE}/programas", json={"nombre": "Libre", "area": "otra"})).json()["id"]
+    assert (await client.get(f"{BASE}/programas/{sin}/campos-fuente")).json() == []
+    r = await client.post(f"{BASE}/programas/{sin}/columnas", json={"nombre": "X", "tipo": "vinculada", "campo_fuente": "monto"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "PROGRAMA_SIN_FUENTE"
+
+
+async def test_vinculadas_se_agregan_y_son_solo_lectura(client, padron):
+    pid = await _programa(client, "Córdoba Hogar", "cordoba_hogar")
+    with patch.object(fx, "catalogo_fuente", new=AsyncMock(return_value=CATALOGO_CH)):
+        for nombre, campo in (("Expediente", "expediente"), ("Monto panel", "monto"), ("Jurídico", "estado_juridico")):
+            r = await client.post(f"{BASE}/programas/{pid}/columnas", json={"nombre": nombre, "tipo": "vinculada", "campo_fuente": campo})
+            assert r.status_code == 201, r.text
+        with patch.object(fx, "lineas_del_panel", new=AsyncMock(return_value=(LINEAS_CH_CAMPOS, 0))), \
+             patch.object(fx, "datos_externos", new=AsyncMock(return_value=({}, None))):
+            por = {i["id_geo"]: i for i in (await client.get(f"{BASE}/programas/{pid}/localidades")).json()["items"]}
+    v = por["1"]["vinculados"]
+    assert v["viviendas"] == {"tipo": "numero", "valor": 5}            # suma de las dos filas
+    assert v["convenio"]["valor"] == {"firmado": True, "fecha": "2026-06-23"}
+    assert v["expediente"]["valor"] == "0135-1 · 0135-2"
+    assert v["monto_panel"]["valor"] == 150
+    assert v["juridico"]["valor"] == [{"label": "Firmado", "bg": "#fff", "text_color": "#000"}]  # sin repetir
+    assert por["2"]["vinculados"]["viviendas"]["valor"] is None        # sin filas en el panel: "—"
+    r = await client.patch(f"{BASE}/programas/{pid}/localidades/1", json={"updated_at": None, "valores": {"viviendas": 9}})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "COLUMNA_SOLO_LECTURA"
+
+
+async def test_catalogo_gas_y_atp_y_campos_en_rollups(monkeypatch):
+    fx.limpiar_cache()
+    async def fake_get(base, path, params=None):
+        if "gasifera" in path:
+            return [{"id_geo": "5", "en_curso": 2, "monto_solicitado_sum": 10.0}]
+        return [{"id_geo": "6", "monto_total_sum": 100.0, "entregado_sum": 40.0}]
+    monkeypatch.setattr(fx, "_get", fake_get)
+    assert {c["campo"] for c in await fx.catalogo_fuente("gas_pit")} == {"monto", "en_curso"}
+    gas, _ = await fx.lineas_del_panel("gas_pit")
+    assert gas["5"][0]["campos"] == {"monto": 10.0, "en_curso": 2}
+    atp, _ = await fx.lineas_del_panel("atp")
+    assert atp["6"][0]["campos"]["entregado"] == 40.0

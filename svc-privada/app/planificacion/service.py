@@ -57,6 +57,15 @@ COLUMNAS_DEFAULT: list[dict[str, Any]] = [
     {"clave": "observacion", "nombre": "Observación", "tipo": "texto_largo"},
 ]
 
+# §14: columnas vinculadas que trae todo programa nuevo según su fuente (decisión del usuario
+# del 2026-11-30: en CH, «Viviendas» y «¿Convenio?» dejan de ser columnas fijas).
+VINCULADAS_DEFAULT: dict[str, list[dict[str, str]]] = {
+    "cordoba_hogar": [
+        {"nombre": "Viviendas", "campo_fuente": "cantidad_viviendas"},
+        {"nombre": "¿Convenio?", "campo_fuente": "convenio"},
+    ],
+}
+
 LIMIT_MAX = 1000
 
 logger = logging.getLogger(__name__)
@@ -114,7 +123,7 @@ def _prioridad_out(p: PlanPrioridad) -> dict:
 def _columna_out(c: PlanColumna) -> dict:
     return {
         "id": c.id, "programa_id": c.programa_id, "clave": c.clave, "nombre": c.nombre,
-        "tipo": c.tipo, "opciones": c.opciones, "orden": c.orden, "visible": c.visible,
+        "tipo": c.tipo, "campo_fuente": c.campo_fuente, "opciones": c.opciones, "orden": c.orden, "visible": c.visible,
         "eliminado": c.deleted_at is not None,
     }
 
@@ -166,6 +175,16 @@ async def crear_programa(db: AsyncSession, actor: AuthUser, data: dict) -> dict:
         db.add(obj)
     for i, col in enumerate(COLUMNAS_DEFAULT):
         obj = PlanColumna(programa_id=p.id, orden=i + 1, visible=True, **col)
+        _sello(obj, actor, nuevo=True)
+        db.add(obj)
+    claves = {c["clave"] for c in COLUMNAS_DEFAULT}
+    for j, vin in enumerate(VINCULADAS_DEFAULT.get(p.fuente or "", [])):
+        clave = _slug(vin["nombre"]) or vin["campo_fuente"]
+        while clave in claves:
+            clave += "_panel"
+        claves.add(clave)
+        obj = PlanColumna(programa_id=p.id, clave=clave, nombre=vin["nombre"], tipo="vinculada",
+                          campo_fuente=vin["campo_fuente"], orden=len(COLUMNAS_DEFAULT) + j + 1, visible=True)
         _sello(obj, actor, nuevo=True)
         db.add(obj)
     await db.flush()
@@ -253,12 +272,40 @@ def _validar_opciones(tipo: str, opciones: list[str] | None) -> list[str] | None
     return limpias
 
 
+async def campos_fuente(db: AsyncSession, programa_id: int) -> list[dict]:
+    """Catálogo de campos del panel que se pueden traer como columna vinculada (§14.2)."""
+    programa = await _programa(db, programa_id)
+    if not programa.fuente:
+        return []
+    try:
+        return await fuentes_ext.catalogo_fuente(programa.fuente)
+    except fuentes_ext.FuenteNoDisponible as exc:
+        raise _err(503, "FUENTE_NO_DISPONIBLE", f"No se pudo consultar el panel del programa: {exc}") from exc
+
+
+async def _validar_vinculada(db: AsyncSession, programa_id: int, tipo: str, campo: str | None) -> str | None:
+    """Una columna `vinculada` necesita un campo del catálogo de la fuente; las demás, ninguno."""
+    if tipo != "vinculada":
+        return None
+    if not campo:
+        raise _err(422, "CAMPO_FUENTE_REQUERIDO", "Elegí qué dato del panel trae esta columna")
+    catalogo = await campos_fuente(db, programa_id)
+    if not catalogo:
+        raise _err(422, "PROGRAMA_SIN_FUENTE", "El programa no está vinculado a un panel: no puede tener columnas del panel")
+    if campo not in {c["campo"] for c in catalogo}:
+        raise _err(422, "CAMPO_FUENTE_DESCONOCIDO", f"El panel no publica el campo '{campo}'")
+    return campo
+
+
 async def crear_item(db: AsyncSession, actor: AuthUser, programa_id: int, nombre: str, data: dict) -> dict:
     await _programa(db, programa_id)
     model, out, rtype = _CATALOGOS[nombre]
     data["nombre"] = data["nombre"].strip()
     await _validar_unicos(db, nombre, programa_id, data, None)
+    if nombre != "columnas":
+        data.pop("campo_fuente", None)
     if nombre == "columnas":
+        data["campo_fuente"] = await _validar_vinculada(db, programa_id, data["tipo"], data.get("campo_fuente"))
         data["opciones"] = _validar_opciones(data["tipo"], data.get("opciones"))
         claves = set((await db.execute(select(PlanColumna.clave).where(PlanColumna.programa_id == programa_id))).scalars())
         base = clave = _slug(data["nombre"])
@@ -293,6 +340,12 @@ async def actualizar_item(db: AsyncSession, actor: AuthUser, programa_id: int, n
     await _validar_unicos(db, nombre, programa_id, data, item_id)
     if nombre == "columnas":
         tipo = data.get("tipo", obj.tipo)
+        if tipo != obj.tipo and "vinculada" in (tipo, obj.tipo):
+            raise _err(409, "TIPO_VINCULADA_FIJO", "Una columna del panel no se puede convertir en editable ni al revés: creá otra columna")
+        if tipo == "vinculada" and data.get("campo_fuente"):
+            data["campo_fuente"] = await _validar_vinculada(db, programa_id, tipo, data["campo_fuente"])
+        else:
+            data.pop("campo_fuente", None)
         if tipo != obj.tipo and await _columna_tiene_datos(db, obj):
             raise _err(409, "COLUMNA_CON_DATOS", "No se puede cambiar el tipo de una columna con datos: creá otra columna")
         if "tipo" in data or "opciones" in data:
@@ -377,12 +430,40 @@ async def listar_localidades(
             "updated_at": pl.updated_at if pl else None,
             "cambios": cambios.get(g.id_geo, 0),
         })
-    estado_fuentes = await _cruzar(items, programa.fuente)
+    vinculadas = [c for c in await _vivos(db, PlanColumna, programa_id) if c.tipo == "vinculada"]
+    estado_fuentes = await _cruzar(items, programa.fuente, vinculadas)
     items.sort(key=lambda it: (_orden_prioridad(prioridades, it["prioridad_id"]), it["departamento"], it["localidad"]))
     return {"total": len(items), "items": items[offset: offset + limit], "fuentes": estado_fuentes}
 
 
-async def _cruzar(items: list[dict], fuente: str | None) -> dict[str, str]:
+def _agregar(tipo: str, valores: list[Any]) -> Any:
+    """Varias filas del panel en una localidad (§14.3): números y montos se suman, fechas la más
+    reciente, sí/no Sí si alguna, convenio firmado si alguno (con la fecha más reciente),
+    textos y estados todos, sin repetir. Sin valores → None ("—")."""
+    vals = [v for v in valores if v not in (None, "")]
+    if not vals:
+        return None
+    if tipo in ("numero", "monto"):
+        total = sum(float(v) for v in vals)
+        return int(total) if total.is_integer() else total
+    if tipo == "fecha":
+        return max(str(v) for v in vals)
+    if tipo == "si_no":
+        return True if True in vals else (False if False in vals else None)
+    if tipo == "convenio":
+        fechas = [v.get("fecha") for v in vals if isinstance(v, dict) and v.get("fecha")]
+        return {"firmado": any(isinstance(v, dict) and v.get("firmado") for v in vals),
+                "fecha": max(fechas) if fechas else None}
+    if tipo == "estado":
+        unicos: dict[str, dict] = {}
+        for v in vals:
+            if isinstance(v, dict) and v.get("label"):
+                unicos.setdefault(v["label"], v)
+        return list(unicos.values()) or None
+    return " · ".join(dict.fromkeys(str(v) for v in vals))
+
+
+async def _cruzar(items: list[dict], fuente: str | None, vinculadas: list[PlanColumna] | None = None) -> dict[str, str]:
     """Completa las columnas calculadas (§5.1) desde los otros servicios. Fail-open: una fuente
     caída deja su columna en "sin dato"; nunca se informa "no está" sin haber podido consultar."""
     estado: dict[str, str] = {}
@@ -413,6 +494,23 @@ async def _cruzar(items: list[dict], fuente: str | None) -> dict[str, str]:
                 # más de una fila. Sin filas o sin dato cargado → None ("—"), nunca 0 inventado.
                 casas = [li["cantidad_viviendas"] for li in lineas if li.get("cantidad_viviendas") is not None]
                 it["viviendas_panel"] = sum(casas) if casas else None
+        # §14: columnas vinculadas. Panel caído → valor None (la pantalla muestra "sin dato").
+        if vinculadas:
+            tipos: dict[str, str] = {}
+            try:
+                tipos = {c["campo"]: c["tipo"] for c in await fuentes_ext.catalogo_fuente(fuente)}
+            except fuentes_ext.FuenteNoDisponible:
+                pass
+            for it in items:
+                lineas = (por_geo or {}).get(it["id_geo"], [])
+                vin = {}
+                for c in vinculadas:
+                    tipo = tipos.get(c.campo_fuente or "", "texto")
+                    vin[c.clave] = {
+                        "tipo": tipo,
+                        "valor": _agregar(tipo, [(li.get("campos") or {}).get(c.campo_fuente) for li in lineas]),
+                    }
+                it["vinculados"] = vin
 
     try:
         externos, periodo = await fuentes_ext.datos_externos()
@@ -527,6 +625,8 @@ async def actualizar_localidad(db: AsyncSession, actor: AuthUser, programa_id: i
             col = columnas.get(clave)
             if col is None:
                 raise _err(422, "COLUMNA_DESCONOCIDA", f"La columna '{clave}' no existe en este programa")
+            if col.tipo == "vinculada":
+                raise _err(422, "COLUMNA_SOLO_LECTURA", f"«{col.nombre}» se trae del panel del programa: se edita allá")
             limpio = _validar_valor(col, valor)
             if limpio == valores.get(clave):
                 continue

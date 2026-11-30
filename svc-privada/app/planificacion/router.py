@@ -110,6 +110,12 @@ _mk("prioridades", PrioridadIn, PrioridadPatch, PrioridadOut)
 _mk("columnas", ColumnaIn, ColumnaPatch, ColumnaOut)
 
 
+@router.get("/programas/{programa_id}/campos-fuente")
+async def campos_fuente(programa_id: int, db: AsyncSession = Depends(get_db), _: AuthUser = _LECT) -> list[dict]:
+    """Campos del panel del programa que se pueden traer como columna vinculada (§14.2)."""
+    return await service.campos_fuente(db, programa_id)
+
+
 # --- planilla ----------------------------------------------------------------------------
 
 @router.get("/programas/{programa_id}/localidades", response_model=LocalidadesOut)
