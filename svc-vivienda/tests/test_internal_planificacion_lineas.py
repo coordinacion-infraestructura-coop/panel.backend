@@ -7,6 +7,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.checklist_tecnico.models import CatalogoEstadoExpediente, ChecklistTecnico
 from app.cordoba_hogar.models import EstadoCordobaHogar, LocalidadCordobaHogar
 from app.cordon_cuneta.models import EstadoCordonCuneta, MunicipioCordonCuneta
 from app.database import get_db
@@ -80,3 +81,15 @@ async def test_ml_y_programa_desconocido(c, db_session: AsyncSession):
     assert [li["id_geo"] for li in body["lineas"]] == ["300"]
     r = await c.get("/internal/planificacion/lineas", params={"programa": "gas_pit"})
     assert r.status_code == 422
+
+
+async def test_estado_tecnico_sale_del_checklist(c, db_session: AsyncSession):
+    """El checklist identifica al programa con el código corto (ch), no con el nombre largo."""
+    ent = str(uuid.uuid4())
+    db_session.add(LocalidadCordobaHogar(id=ent, orden=1, localidad="Saira", localidad_id="25"))
+    db_session.add(CatalogoEstadoExpediente(id=70, label="EN OBRA", orden=7, activo=True, en_ruta=True))
+    await db_session.flush()
+    db_session.add(ChecklistTecnico(programa="ch", entidad_id=ent, estado_expediente_id=70))
+    await db_session.flush()
+    linea = (await c.get("/internal/planificacion/lineas", params={"programa": "cordoba_hogar"})).json()["lineas"][0]
+    assert linea["campos"]["estado_tecnico"] == {"label": "EN OBRA", "bg": None, "text_color": None}

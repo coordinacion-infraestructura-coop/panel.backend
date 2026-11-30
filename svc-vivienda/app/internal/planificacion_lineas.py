@@ -26,6 +26,8 @@ from app.cordoba_hogar.models import EstadoCordobaHogar, LocalidadCordobaHogar
 from app.cordon_cuneta.models import EstadoCordonCuneta, MunicipioCordonCuneta
 from app.mi_lugar.models import EstadoML, ProyectoML
 
+CODIGO_CHECKLIST = {"cordon_cuneta": "cc", "cordoba_hogar": "ch", "mi_lugar": "ml"}
+
 PROGRAMAS: dict[str, tuple[Any, Any]] = {
     "cordon_cuneta": (MunicipioCordonCuneta, EstadoCordonCuneta),
     "cordoba_hogar": (LocalidadCordobaHogar, EstadoCordobaHogar),
@@ -110,7 +112,8 @@ async def lineas(db: AsyncSession, programa: str) -> dict:
     # "Estado del expediente" del Checklist — spec-estado-tecnico-desde-checklist.md).
     est_panel = {e.id: e for e in (await db.execute(select(estado))).scalars()}
     est_exp = {e.id: e.label for e in (await db.execute(select(CatalogoEstadoExpediente))).scalars()}
-    tecnico_por_entidad = await estados_expediente_por_entidad(db, programa)
+    # El checklist identifica al programa con su código corto (cc/ch/ml), no con el nombre largo.
+    tecnico_por_entidad = await estados_expediente_por_entidad(db, CODIGO_CHECKLIST[programa])
 
     def _estado(eid: int | None) -> dict | None:
         e = est_panel.get(eid) if eid is not None else None
