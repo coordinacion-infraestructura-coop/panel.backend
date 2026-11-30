@@ -155,6 +155,7 @@ class LocalidadPlanOut(BaseModel):
     # Columnas calculadas desde otros servicios (Fases 2–3). `None` = todavía sin cruce.
     en_panel: EnPanel | None = None
     convenio: dict[str, Any] | None = None
+    viviendas_panel: int | None = None
     ok_gobernador_panel: bool | None = None
     visita_gobernador: dict[str, Any] | None = None
     coparticipacion_anual: dict[str, Any] | None = None

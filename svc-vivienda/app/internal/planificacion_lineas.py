@@ -62,5 +62,7 @@ async def lineas(db: AsyncSession, programa: str) -> dict:
                 e.fecha_firma_convenio.isoformat() if getattr(e, "fecha_firma_convenio", None) else None
             ),
             "monto": float(e.monto) if e.monto is not None else None,
+            # Sólo CH carga viviendas por convenio (`cantidad_casas`); CC y ML → null.
+            "cantidad_viviendas": getattr(e, "cantidad_casas", None),
         })
     return {"programa": programa, "lineas": salida, "sin_id_geo": sin_id_geo}

@@ -409,6 +409,10 @@ async def _cruzar(items: list[dict], fuente: str | None) -> dict[str, str]:
                 fechas = [li["fecha_firma_convenio"] for li in lineas if li.get("fecha_firma_convenio")]
                 firmado = any(li.get("convenio_firmado") for li in lineas)
                 it["convenio"] = {"firmado": firmado, "fecha": max(fechas) if fechas else None}
+                # Viviendas: dato del panel de CH (`cantidad_casas`), sumado si la localidad tiene
+                # más de una fila. Sin filas o sin dato cargado → None ("—"), nunca 0 inventado.
+                casas = [li["cantidad_viviendas"] for li in lineas if li.get("cantidad_viviendas") is not None]
+                it["viviendas_panel"] = sum(casas) if casas else None
 
     try:
         externos, periodo = await fuentes_ext.datos_externos()

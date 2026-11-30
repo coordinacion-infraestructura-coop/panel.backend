@@ -209,7 +209,10 @@ from app.integrations import planificacion_fuentes as fx  # noqa: E402
 
 LINEAS_CH = {
     "1": [{"id_geo": "1", "estado_general": {"label": "Convenio Firmado", "bg": "#E0F7FA", "text_color": "#006064"},
-           "ok_gob": True, "convenio_firmado": True, "fecha_firma_convenio": "2026-06-23", "monto": 1.0}],
+           "ok_gob": True, "convenio_firmado": True, "fecha_firma_convenio": "2026-06-23", "monto": 1.0,
+           "cantidad_viviendas": 3},
+          {"id_geo": "1", "estado_general": None, "ok_gob": None, "convenio_firmado": False,
+           "fecha_firma_convenio": None, "monto": None, "cantidad_viviendas": 2}],
 }
 EXTERNOS = (
     {"1": {"id_geo": "1", "visita_gobernador": {"visitada": True, "fecha_ultima": "2026-09-20"},
@@ -227,10 +230,12 @@ async def test_cruces_con_panel_y_datos_externos(client, padron):
     por = {i["id_geo"]: i for i in body["items"]}
     assert por["1"]["en_panel"]["estado"] == "si" and por["1"]["en_panel"]["lineas"][0]["estado_general"]["label"] == "Convenio Firmado"
     assert por["1"]["convenio"] == {"firmado": True, "fecha": "2026-06-23"}
+    assert por["1"]["viviendas_panel"] == 5  # dos filas del panel en la misma localidad: se suman
     assert por["1"]["ok_gobernador_panel"] is True
     assert por["1"]["visita_gobernador"] == {"visitada": True, "fecha_ultima": "2026-09-20"}
     assert por["1"]["coparticipacion_anual"]["monto"] == 300.0 and por["1"]["coparticipacion_anual"]["hasta"] == "2026-07-01"
     assert por["2"]["en_panel"]["estado"] == "no" and por["2"]["convenio"] == {"firmado": False, "fecha": None}
+    assert por["2"]["viviendas_panel"] is None  # sin filas en el panel: sin dato, no 0
     assert por["2"]["visita_gobernador"] is None  # no está en la planilla de visitas: sin dato, no "No"
 
 
@@ -240,6 +245,7 @@ async def test_cc_no_informa_convenio(client, padron):
          patch.object(fx, "datos_externos", new=AsyncMock(return_value=({}, None))):
         por = {i["id_geo"]: i for i in (await client.get(f"{BASE}/programas/{pid}/localidades")).json()["items"]}
     assert por["1"]["convenio"] is None and por["1"]["ok_gobernador_panel"] is False
+    assert por["1"]["viviendas_panel"] is None
 
 
 async def test_fuentes_caidas_quedan_sin_dato(client, padron):

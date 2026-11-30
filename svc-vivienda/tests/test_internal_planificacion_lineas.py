@@ -47,6 +47,7 @@ async def test_cc_lineas_por_id_geo(c, db_session: AsyncSession):
     assert con_estado["ok_gob"] is True and con_estado["monto"] == 200_000_000
     # CC no tiene la firma como dato propio: queda null, nunca se infiere de ok_gob
     assert all(li["convenio_firmado"] is None and li["fecha_firma_convenio"] is None for li in body["lineas"])
+    assert all(li["cantidad_viviendas"] is None for li in body["lineas"])  # CC no carga viviendas
     assert next(li for li in body["lineas"] if not li["estado_general"])["ok_gob"] is False
 
 
@@ -54,11 +55,12 @@ async def test_ch_trae_convenio_firmado(c, db_session: AsyncSession):
     db_session.add(EstadoCordobaHogar(id=9, label="Convenio Firmado", bg="#E0F7FA", text_color="#006064", orden=8))
     db_session.add(LocalidadCordobaHogar(
         id=str(uuid.uuid4()), orden=1, localidad="Saira", localidad_id="25", estado_general=9,
-        convenio_firmado=True, fecha_firma_convenio=date(2026, 6, 23),
+        convenio_firmado=True, fecha_firma_convenio=date(2026, 6, 23), cantidad_casas=3,
     ))
     await db_session.flush()
     linea = (await c.get("/internal/planificacion/lineas", params={"programa": "cordoba_hogar"})).json()["lineas"][0]
     assert linea["convenio_firmado"] is True and linea["fecha_firma_convenio"] == "2026-06-23"
+    assert linea["cantidad_viviendas"] == 3
 
 
 async def test_ml_y_programa_desconocido(c, db_session: AsyncSession):

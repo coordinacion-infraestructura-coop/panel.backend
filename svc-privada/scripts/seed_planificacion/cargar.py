@@ -26,7 +26,8 @@ Decisiones de mapeo (usuario, 2026-11-19; CC revisado con la planilla del 2026-1
   columnas están en millones cuando el valor es < 100.000 ("150M" = 150 millones).
 - Textos sueltos de la planilla (MONTO no numérico, columnas finales sin título con saldos de
   ATP) → se agregan a la Observación, para no perderlos.
-- CH: columna "Cantidad de viviendas" (número), vacía en la planilla, se crea igual.
+- CH: "Cantidad de viviendas" ya no es columna manual (2026-11-30): sale del panel de CH en
+  svc-vivienda (`cantidad_casas`) como columna calculada. La de la planilla estaba vacía.
 - Santiago Temple: id_geo del espejo `priv_geo_localidades`.
 - Pedro E. Vivas (Km. 658) en CH: misma vinculación que en CC (195); el posible duplicado con
   Kilómetro 658 lo revisa el usuario a mano.
@@ -118,7 +119,6 @@ def filas_ch() -> list[dict]:
             "valores": {
                 "anuncio_gobernador": {"SI": True, "NO": False}.get(r["anuncio_gobernador"].strip().upper()),
                 "observacion": r["observacion"].strip() or None,
-                "cantidad_de_viviendas": float(r["cantidad_viviendas"]) if r["cantidad_viviendas"].strip() else None,
             },
         })
     return res
@@ -140,10 +140,6 @@ async def _programa(db, nombre: str, fuente: str) -> int:
 
 async def _cargar(db, nombre: str, fuente: str, filas: list[dict], informe: list[str]) -> None:
     pid = await _programa(db, nombre, fuente)
-    if fuente == "cordoba_hogar":
-        claves = set((await db.execute(select(PlanColumna.clave).where(PlanColumna.programa_id == pid))).scalars())
-        if "cantidad_de_viviendas" not in claves:
-            await service.crear_item(db, ACTOR, pid, "columnas", {"nombre": "Cantidad de viviendas", "tipo": "numero", "orden": 5, "visible": True})
     prios = {p.codigo.upper(): p.id for p in (await db.execute(
         select(PlanPrioridad).where(PlanPrioridad.programa_id == pid, PlanPrioridad.deleted_at.is_(None)))).scalars()}
     estados = {e.nombre.lower(): e.id for e in (await db.execute(
