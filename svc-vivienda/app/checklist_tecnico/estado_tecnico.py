@@ -96,6 +96,7 @@ def fecha_medicion_hito(tipo: str, mediciones: list[tuple[date, datetime, int]])
 
 
 def _resumen_obra(
+    programa: str,
     mediciones: list[tuple[date, datetime, int]],
     pagos: dict[str, date | None],
     monto_convenio: float | None,
@@ -109,7 +110,7 @@ def _resumen_obra(
         "hitos_obra": [
             {
                 "tipo": tipo,
-                "monto": catalog.monto_hito(tipo, monto_convenio),
+                "monto": catalog.monto_hito(programa, tipo, monto_convenio),
                 "fecha_medicion": fecha_medicion_hito(tipo, mediciones),
                 "fecha_acreditado": pagos.get(tipo),
             }
@@ -210,7 +211,7 @@ async def avance_por_entidad(
     return {
         c.entidad_id: {
             **_resumen_obra(
-                mediciones.get(c.id, []), pagos.get(c.id, {}), montos.get(c.entidad_id), c.fecha_fin_obra
+                programa, mediciones.get(c.id, []), pagos.get(c.id, {}), montos.get(c.entidad_id), c.fecha_fin_obra
             ),
             **resumen_documentacion(programa, items.get(c.id, [])),
         }

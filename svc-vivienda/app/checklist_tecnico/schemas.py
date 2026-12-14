@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.checklist_tecnico.catalog import Programa, Seccion, TipoHito
+from app.checklist_tecnico.catalog import MEDICION_PORCENTAJES, Programa, Seccion, TipoHito
 
 
 class CatalogoEstadoExpedienteResponse(BaseModel):
@@ -228,6 +228,14 @@ class AvanceVigente(BaseModel):
 class AvanceMedicionCreate(BaseModel):
     fecha_medicion: date
     porcentaje: int = Field(ge=0, le=100)
+
+    @field_validator("porcentaje")
+    @classmethod
+    def _porcentaje_certificable(cls, v: int) -> int:
+        # spec v1.9.0 §5.6: solo 0 / 40 / 70 / 100. Las mediciones viejas no se tocan.
+        if v not in MEDICION_PORCENTAJES:
+            raise ValueError("El avance solo puede ser 0%, 40%, 70% o 100%")
+        return v
 
     @field_validator("fecha_medicion")
     @classmethod

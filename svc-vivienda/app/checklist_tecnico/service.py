@@ -273,7 +273,7 @@ async def _build_response(db: AsyncSession, programa: str, checklist: ChecklistT
             HitoResponse(
                 tipo=h.tipo,
                 label=catalog.HITOS_LABEL[h.tipo],
-                monto=catalog.monto_hito(h.tipo, monto_convenio),
+                monto=catalog.monto_hito(programa, h.tipo, monto_convenio),
                 fecha_acreditado=h.fecha_acreditado,
                 fecha_medicion=estado_tecnico.fecha_medicion_hito(h.tipo, medidas),
             )

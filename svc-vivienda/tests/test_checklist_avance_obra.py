@@ -64,27 +64,27 @@ async def test_avance_sin_mediciones_es_null_no_cero(client: AsyncClient, munici
 async def test_avance_vigente_es_la_medicion_mas_reciente_por_fecha(
     client: AsyncClient, municipio_cc: str, catalogos: None
 ):
-    for dias, pct in [(30, 15), (2, 55), (15, 40)]:  # cargadas fuera de orden
+    for dias, pct in [(30, 0), (2, 70), (15, 40)]:  # cargadas fuera de orden
         r = await _medir(client, "cc", municipio_cc, _dia(dias), pct)
         assert r.status_code == 201
         assert r.json()["created_by"]
 
     lista = (await client.get(f"{BASE}/cc/{municipio_cc}/avance")).json()
-    assert [m["porcentaje"] for m in lista] == [55, 40, 15]  # más nueva primero
+    assert [m["porcentaje"] for m in lista] == [70, 40, 0]  # más nueva primero
 
     data = (await client.get(f"{BASE}/cc/{municipio_cc}")).json()
-    assert data["avance"] == {"porcentaje": 55, "fecha_medicion": _dia(2)}
+    assert data["avance"] == {"porcentaje": 70, "fecha_medicion": _dia(2)}
 
 
 @pytest.mark.asyncio
 async def test_avance_menor_al_anterior_se_acepta(client: AsyncClient, municipio_cc: str, catalogos: None):
-    await _medir(client, "cc", municipio_cc, _dia(5), 60)
-    assert (await _medir(client, "cc", municipio_cc, _dia(0), 50)).status_code == 201
-    assert (await client.get(f"{BASE}/cc/{municipio_cc}")).json()["avance"]["porcentaje"] == 50
+    await _medir(client, "cc", municipio_cc, _dia(5), 70)
+    assert (await _medir(client, "cc", municipio_cc, _dia(0), 40)).status_code == 201
+    assert (await client.get(f"{BASE}/cc/{municipio_cc}")).json()["avance"]["porcentaje"] == 40
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pct", [-1, 101])
+@pytest.mark.parametrize("pct", [-1, 101, 10, 50, 99])  # v1.9.0: solo 0 / 40 / 70 / 100
 async def test_avance_porcentaje_fuera_de_rango_422(
     client: AsyncClient, municipio_cc: str, catalogos: None, pct: int
 ):
@@ -92,24 +92,33 @@ async def test_avance_porcentaje_fuera_de_rango_422(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pct", [0, 40, 70, 100])
+async def test_avance_porcentajes_certificables_se_aceptan(
+    client: AsyncClient, municipio_cc: str, catalogos: None, pct: int
+):
+    # spec v1.9.0 §5.6: el 0% (obra iniciada sin avance) sigue siendo válido
+    assert (await _medir(client, "cc", municipio_cc, _dia(0), pct)).status_code == 201
+
+
+@pytest.mark.asyncio
 async def test_avance_fecha_futura_422(client: AsyncClient, municipio_cc: str, catalogos: None):
-    assert (await _medir(client, "cc", municipio_cc, _dia(-1), 10)).status_code == 422
+    assert (await _medir(client, "cc", municipio_cc, _dia(-1), 40)).status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_avance_entidad_inexistente_404(client: AsyncClient, catalogos: None):
-    assert (await _medir(client, "cc", str(uuid.uuid4()), _dia(0), 10)).status_code == 404
+    assert (await _medir(client, "cc", str(uuid.uuid4()), _dia(0), 40)).status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_eliminar_avance_vuelve_a_la_medicion_anterior(
     client: AsyncClient, municipio_cc: str, catalogos: None
 ):
-    await _medir(client, "cc", municipio_cc, _dia(5), 30)
-    nueva = (await _medir(client, "cc", municipio_cc, _dia(0), 80)).json()
+    await _medir(client, "cc", municipio_cc, _dia(5), 40)
+    nueva = (await _medir(client, "cc", municipio_cc, _dia(0), 70)).json()
 
     assert (await client.delete(f"{BASE}/cc/{municipio_cc}/avance/{nueva['id']}")).status_code == 204
-    assert (await client.get(f"{BASE}/cc/{municipio_cc}")).json()["avance"]["porcentaje"] == 30
+    assert (await client.get(f"{BASE}/cc/{municipio_cc}")).json()["avance"]["porcentaje"] == 40
     assert len((await client.get(f"{BASE}/cc/{municipio_cc}/avance")).json()) == 1
     # Borrar dos veces → 404 (ya no está vigente)
     assert (await client.delete(f"{BASE}/cc/{municipio_cc}/avance/{nueva['id']}")).status_code == 404
@@ -119,7 +128,7 @@ async def test_eliminar_avance_vuelve_a_la_medicion_anterior(
 async def test_eliminar_avance_de_otra_entidad_404(
     client: AsyncClient, municipio_cc: str, localidad_ch: str, catalogos: None
 ):
-    m = (await _medir(client, "cc", municipio_cc, _dia(0), 30)).json()
+    m = (await _medir(client, "cc", municipio_cc, _dia(0), 40)).json()
     assert (await client.delete(f"{BASE}/ch/{localidad_ch}/avance/{m['id']}")).status_code == 404
 
 
@@ -127,7 +136,7 @@ async def test_eliminar_avance_de_otra_entidad_404(
 async def test_fecha_medicion_de_hitos_derivada_del_historial(
     client: AsyncClient, municipio_cc: str, catalogos: None
 ):
-    for dias, pct in [(40, 45), (20, 72), (5, 75)]:
+    for dias, pct in [(40, 40), (20, 70), (5, 70)]:
         await _medir(client, "cc", municipio_cc, _dia(dias), pct)
     # el pago es independiente de la medición
     await client.patch(f"{BASE}/cc/{municipio_cc}/hitos/40", json={"fecha_acreditado": _dia(0)})
@@ -157,7 +166,7 @@ async def test_fecha_fin_obra_se_carga_y_vacia_sin_tocar_estado(
 
 @pytest.mark.asyncio
 async def test_avance_tecnico_dgv_carga_y_borra(client_tecnico_dgv: AsyncClient, municipio_cc: str, catalogos: None):
-    r = await _medir(client_tecnico_dgv, "cc", municipio_cc, _dia(0), 20)
+    r = await _medir(client_tecnico_dgv, "cc", municipio_cc, _dia(0), 40)
     assert r.status_code == 201
     assert (await client_tecnico_dgv.delete(f"{BASE}/cc/{municipio_cc}/avance/{r.json()['id']}")).status_code == 204
 
@@ -165,13 +174,13 @@ async def test_avance_tecnico_dgv_carga_y_borra(client_tecnico_dgv: AsyncClient,
 @pytest.mark.asyncio
 async def test_avance_consulta_lee_pero_no_escribe(client_consulta: AsyncClient, municipio_cc: str, catalogos: None):
     assert (await client_consulta.get(f"{BASE}/cc/{municipio_cc}/avance")).status_code == 200
-    assert (await _medir(client_consulta, "cc", municipio_cc, _dia(0), 20)).status_code == 403
+    assert (await _medir(client_consulta, "cc", municipio_cc, _dia(0), 40)).status_code == 403
     assert (await client_consulta.delete(f"{BASE}/cc/{municipio_cc}/avance/{uuid.uuid4()}")).status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_avance_autoridad_no_escribe(client_autoridad: AsyncClient, municipio_cc: str, catalogos: None):
-    assert (await _medir(client_autoridad, "cc", municipio_cc, _dia(0), 20)).status_code == 403
+    assert (await _medir(client_autoridad, "cc", municipio_cc, _dia(0), 40)).status_code == 403
 
 
 # ── Avance + hitos en los paneles (§6-bis) ────────────────────────────────────
@@ -182,7 +191,7 @@ async def test_paneles_exponen_avance_e_hitos_coherentes_con_el_checklist(
 ):
     entidades = [("cc", municipio_cc), ("ch", localidad_ch), ("ml", proyecto_ml)]
     for prog, eid in entidades:
-        await _medir(client, prog, eid, _dia(0), 42)
+        await _medir(client, prog, eid, _dia(0), 40)
         await client.patch(f"{BASE}/{prog}/{eid}/hitos/anticipo", json={"fecha_acreditado": _dia(0)})
         await client.patch(f"{BASE}/{prog}/{eid}", json={"fecha_fin_obra": _dia(0)})
 
@@ -193,7 +202,7 @@ async def test_paneles_exponen_avance_e_hitos_coherentes_con_el_checklist(
     }
     for prog, eid in entidades:
         fila = filas[prog]
-        assert fila["avance_obra_pct"] == 42
+        assert fila["avance_obra_pct"] == 40
         assert fila["avance_obra_fecha"] == _dia(0)
         assert fila["fecha_fin_obra"] == _dia(0)
         chk = (await client.get(f"{BASE}/{prog}/{eid}")).json()
@@ -237,7 +246,7 @@ async def test_listado_panel_sin_n_mas_1(client: AsyncClient, db_session: AsyncS
             mid = str(uuid.uuid4())
             db_session.add(MunicipioCordonCuneta(id=mid, orden=i, municipio=f"M-{mid[:8]}", monto=1000))
             await db_session.flush()
-            await _medir(client, "cc", mid, _dia(0), 10)
+            await _medir(client, "cc", mid, _dia(0), 40)
 
     async def _contar() -> int:
         n = 0

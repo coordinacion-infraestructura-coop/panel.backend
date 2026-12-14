@@ -61,7 +61,7 @@ async def municipio_geo(db_session: AsyncSession) -> str:
 async def test_tablero_trae_un_expediente_por_entidad_con_padron_y_avance(
     client: AsyncClient, municipio_geo: str, localidad_ch: str, proyecto_ml: str, catalogos: None
 ):
-    await _medir(client, "cc", municipio_geo, str(HOY), 45)
+    await _medir(client, "cc", municipio_geo, str(HOY), 40)
     r = await client.get(TABLERO)
     assert r.status_code == 200, r.text
     data = r.json()
@@ -73,7 +73,7 @@ async def test_tablero_trae_un_expediente_por_entidad_con_padron_y_avance(
     assert cc["localidad"] == "EL ARAÑADO"          # nombre oficial del padrón (ADR-026)
     assert cc["departamento"] == "SAN JUSTO"
     assert (cc["lat"], cc["lon"]) == (-31.74, -62.89)
-    assert cc["avance_obra_pct"] == 45
+    assert cc["avance_obra_pct"] == 40
     assert [h["tipo"] for h in cc["hitos_obra"]] == ["anticipo", "40", "70", "100"]
     assert cc["hitos_obra"][1]["fecha_medicion"] == str(HOY)
     assert cc["ultima_comunicacion"]["texto"] == "Inspección pendiente"  # Admin ve todo
@@ -213,7 +213,7 @@ def test_dia_ar_usa_hora_argentina():
 async def test_actualizar_resumen_guarda_kpis_con_avance(
     client: AsyncClient, db_session: AsyncSession, municipio_geo: str, catalogos: None
 ):
-    await _medir(client, "cc", municipio_geo, str(HOY), 30)
+    await _medir(client, "cc", municipio_geo, str(HOY), 70)
     assert (await client.post("/api/v1/resumen-territorial/actualizar")).status_code == 200
     snap = (await db_session.execute(
         ResumenTerritorialSnapshot.__table__.select().order_by(ResumenTerritorialSnapshot.computed_at.desc())
@@ -221,7 +221,7 @@ async def test_actualizar_resumen_guarda_kpis_con_avance(
     viv = snap.kpis["vivienda"]
     assert viv["programas_activos"] == 1
     assert viv["comunicaciones_30d"] == 1
-    assert viv["avance_obra_promedio"] == 30.0
+    assert viv["avance_obra_promedio"] == 70.0
 
 
 # ── GET /tendencias ───────────────────────────────────────────────────────────

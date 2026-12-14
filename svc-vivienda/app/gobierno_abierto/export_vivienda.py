@@ -148,7 +148,7 @@ def armar_fila(entidad: EntidadExport, pagos: dict[str, date | None]) -> list[An
         return None
 
     def monto(tipo: str) -> float | None:
-        return catalog.monto_hito(tipo, entidad.monto)
+        return catalog.monto_hito(entidad.programa, tipo, entidad.monto)
 
     pendientes = [t for t in _HITOS_POSTERIORES if pagos.get(t) is None]
     cuotas_restantes = ", ".join(catalog.HITOS_LABEL[t] for t in pendientes) or "Ninguna"

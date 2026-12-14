@@ -164,6 +164,11 @@ async def test_get_checklist_ch_con_hitos(client: AsyncClient, localidad_ch: str
     assert len(data["items"]) == 14
     hitos = {h["tipo"]: h for h in data["hitos"]}
     assert hitos["anticipo"]["monto"] == 1_360_000_000  # 50% de 2_720_000_000
+    # v1.9.0: Córdoba Hogar es 50 / 25 / 20 / 5 (todos los convenios, nuevos y viejos)
+    assert hitos["40"]["monto"] == 680_000_000
+    assert hitos["70"]["monto"] == 544_000_000
+    assert hitos["100"]["monto"] == 136_000_000
+    assert sum(h["monto"] for h in hitos.values()) == 2_720_000_000
 
 
 @pytest.mark.asyncio
